@@ -207,7 +207,7 @@
          * 1. Carga el CSV desde la URL de Google Sheet
          */
         function loadCsvFromUrl() {
-            const csvUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSyQ7PLPAuIsdJy64c_SnMiW-hY5szFQm0-pWd3eHaLuRMhAiRqkzTVYTJrDSPXySMcI2vrF-nWhPG2/pubhtml?gid=1603925421&single=true"; 
+            const csvUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSyQ7PLPAuIsdJy64c_SnMiW-hY5szFQm0-pWd3eHaLuRMhAiRqkzTVYTJrDSPXySMcI2vrF-nWhPG2/pub?gid=1603925421&single=true&output=csv"; 
             if (!csvUrl || csvUrl.startsWith("PEGA_AQUI")) { alert("Error config: URL Google Sheet no definida."); resultsCount.textContent = "Error: Falta URL."; return; }
             resetAllFilters(); selectedRowIDs.clear(); updateSelectionCount(); originalData = []; currentVisibleData = []; idColumn = ''; selectionEnabled = false; 
             filterSection.style.display = 'none'; downloadBtn.style.display = 'none'; downloadExcelBtn.style.display = 'none'; 
@@ -638,3 +638,4 @@
 </body>
 
 </html>
+
