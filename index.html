@@ -173,7 +173,6 @@
         let originalData = [];  
         let headers = []; 
         let headersToShow = []; 
-        // MODIFICADO: activeColumnFilters ahora guarda arrays de valores
         let activeColumnFilters = {}; 
         let allUniqueWords = new Set(); 
         let columnUniqueValues = new Map(); 
@@ -207,7 +206,7 @@
          * 1. Carga el CSV desde la URL de Google Sheet
          */
         function loadCsvFromUrl() {
-            const csvUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSyQ7PLPAuIsdJy64c_SnMiW-hY5szFQm0-pWd3eHaLuRMhAiRqkzTVYTJrDSPXySMcI2vrF-nWhPG2/pub?gid=1603925421&single=true&output=csv"; 
+            const csvUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSyQ7PLPAuIsdJy64c_SnMiW-hY5szFQm0-pWd3eHaLuRMhAiRqkzTVYTJrDSPXySMcI2vrF-nWhPG2/pub?output=csv"; 
             if (!csvUrl || csvUrl.startsWith("PEGA_AQUI")) { alert("Error config: URL Google Sheet no definida."); resultsCount.textContent = "Error: Falta URL."; return; }
             resetAllFilters(); selectedRowIDs.clear(); updateSelectionCount(); originalData = []; currentVisibleData = []; idColumn = ''; selectionEnabled = false; 
             filterSection.style.display = 'none'; downloadBtn.style.display = 'none'; downloadExcelBtn.style.display = 'none'; 
@@ -286,30 +285,41 @@
         
         /**
          * 3. Reconstruye los datalists (con exclusión)
+         * ¡MODIFICADO! Con chequeo de seguridad robusto
          */
         function rebuildDatalists(dataToProcess) {
             console.time("Reconstruyendo datalists (con exclusión)");
             allUniqueWords = new Set(); columnUniqueValues = new Map(); 
             headers.forEach(header => { if(header && !excludeFromPredictions.has(header)) { columnUniqueValues.set(header, new Set()); } });
             console.log("Columnas SÍ usadas para predicciones:", Array.from(columnUniqueValues.keys()));
+            
             for (const row of dataToProcess) {
                 for (const header of columnUniqueValues.keys()) { 
-                    const cellValue = row.hasOwnProperty(header) && row[header] ? String(row[header]).trim() : ""; 
-                    if (cellValue) {
+                    
+                    // --- INICIO MODIFICACIÓN: Chequeo de seguridad robusto ---
+                    let cellValue = (row.hasOwnProperty(header) && row[header]) ? row[header] : "";
+                    
+                    // 1. Forzar a String y limpiar. Maneja null, undefined, numeros, etc.
+                    cellValue = String(cellValue).trim(); 
+                    
+                    if (cellValue) { // Solo procesar si no es un string vacío
                         columnUniqueValues.get(header).add(cellValue); 
+                        
+                        // 2. .toLowerCase() y .split() ahora son seguros porque cellValue es un string
                         const words = cellValue.toLowerCase().split(/[\s,.;:()]+/); 
                         words.forEach(word => { if (word.length > 2) allUniqueWords.add(word); });
                     }
+                    // --- FIN MODIFICACIÓN ---
                 }
-                 // Añadir palabras de columnas EXCLUIDAS a la búsqueda global (si se quiere)
-                 // for (const header of excludeFromPredictions) { ... } // Opcional
             } 
+            
             globalDatalist.innerHTML = ''; const globalFragment = document.createDocumentFragment();
             const sortedGlobalWords = Array.from(allUniqueWords).sort((a, b) => a.localeCompare(b)); 
             sortedGlobalWords.forEach(word => { const option = document.createElement('option'); option.value = word; globalFragment.appendChild(option); });
             globalDatalist.appendChild(globalFragment);
             console.timeEnd("Reconstruyendo datalists (con exclusión)");
         }
+
 
         /**
          * 4. Actualiza el datalist de columna (con ordenamiento)
@@ -373,117 +383,66 @@
 
         /**
          * 7. Agrega un filtro de columna
-         * ¡MODIFICADO! Permite múltiples valores por columna
          */
         function addColumnFilter() {
-            const column = columnSelect.value; 
-            const value = columnFilterValue.value.toLowerCase().trim();
+            const column = columnSelect.value; const value = columnFilterValue.value.toLowerCase().trim();
             if (!value) return; 
-
-            // Si la columna no existe en los filtros, crea un array
-            if (!activeColumnFilters[column]) {
-                activeColumnFilters[column] = [];
-            }
-
-            // Añade el valor al array SI NO está ya incluido
-            if (!activeColumnFilters[column].includes(value)) {
-                activeColumnFilters[column].push(value);
-            }
-            
-            columnFilterValue.value = ''; // Limpia el input
-            renderActiveFilters();
-            applyAllFilters();
+            if (!activeColumnFilters[column]) activeColumnFilters[column] = [];
+            if (!activeColumnFilters[column].includes(value)) activeColumnFilters[column].push(value);
+            columnFilterValue.value = ''; 
+            renderActiveFilters(); applyAllFilters();
         }
-
 
         /**
          * 8. Muestra los filtros activos
-         * ¡MODIFICADO! Muestra una etiqueta por cada valor
          */
         function renderActiveFilters() {
-            activeFiltersDiv.innerHTML = '';
-            let hasFilters = false; // Flag para saber si hay algún filtro
-
-            // Itera sobre las columnas que tienen filtros
+            activeFiltersDiv.innerHTML = ''; let hasFilters = false; 
             for (const column in activeColumnFilters) {
-                // Itera sobre los valores de filtro para esa columna
                 activeColumnFilters[column].forEach((value, index) => {
                     hasFilters = true;
-                    const tag = document.createElement('div');
-                    tag.className = 'filter-tag';
-                    // Guarda la columna y el índice del valor para poder eliminarlo
+                    const tag = document.createElement('div'); tag.className = 'filter-tag';
                     tag.innerHTML = `<strong>${column}</strong>: "${value}" <span data-column="${column}" data-index="${index}">&times;</span>`; 
-                    
                     tag.querySelector('span').addEventListener('click', (e) => {
                         const colToRemove = e.target.dataset.column;
-                        const indexToRemove = parseInt(e.target.dataset.index, 10); // Convertir a número
-
-                        // Elimina el valor específico del array
+                        const indexToRemove = parseInt(e.target.dataset.index, 10); 
                         activeColumnFilters[colToRemove].splice(indexToRemove, 1);
-
-                        // Si el array para esa columna queda vacío, elimina la columna del objeto
-                        if (activeColumnFilters[colToRemove].length === 0) {
-                            delete activeColumnFilters[colToRemove];
-                        }
-
-                        renderActiveFilters(); // Redibuja los filtros actualizados
-                        applyAllFilters();     // Vuelve a aplicar todos los filtros
+                        if (activeColumnFilters[colToRemove].length === 0) delete activeColumnFilters[colToRemove];
+                        renderActiveFilters(); applyAllFilters();     
                     });
                     activeFiltersDiv.appendChild(tag);
                 });
             }
-
-            // Si no se añadió ninguna etiqueta, muestra "Ninguno"
-            if (!hasFilters) {
-                activeFiltersDiv.innerHTML = '<p>Ninguno.</p>';
-            }
+            if (!hasFilters) activeFiltersDiv.innerHTML = '<p>Ninguno.</p>';
         }
-
 
         /**
          * 9. Función principal que aplica TODOS los filtros
-         * ¡MODIFICADO! Aplica lógica AND para múltiples filtros por columna
          */
         function applyAllFilters() {
             let filteredData = [...originalData]; 
             const globalTerm = globalSearch.value.toLowerCase().trim();
-            
-            // 1. Aplicar Búsqueda Global (si existe)
-            if (globalTerm) { 
-                filteredData = filteredData.filter(row => 
-                    Object.values(row).some(value => String(value).toLowerCase().includes(globalTerm)) 
-                ); 
-            }
-            
-            // 2. Aplicar Filtros por Columna
+            if (globalTerm) { filteredData = filteredData.filter(row => Object.values(row).some(value => String(value).toLowerCase().includes(globalTerm)) ); }
             const columnFilters = Object.entries(activeColumnFilters);
             if (columnFilters.length > 0) {
                 filteredData = filteredData.filter(row => {
-                    // La fila debe cumplir TODOS los filtros de TODAS las columnas activas
                     return columnFilters.every(([column, filterValues]) => {
                         const cellValue = row.hasOwnProperty(column) ? String(row[column] || "").toLowerCase() : "";
-                        // La celda debe incluir TODOS los valores filtrados para esta columna (Lógica AND)
                         return filterValues.every(filterValue => cellValue.includes(filterValue));
                     });
                 });
             }
-
-            console.time("Reconstruyendo datalists dinámicos"); 
-            rebuildDatalists(filteredData); updateColumnDatalist(); 
-            console.timeEnd("Reconstruyendo datalists dinámicos");
-            
+            console.time("Reconstruyendo datalists dinámicos"); rebuildDatalists(filteredData); updateColumnDatalist(); console.timeEnd("Reconstruyendo datalists dinámicos");
             renderTable(filteredData); currentVisibleData = filteredData; 
             resultsCount.textContent = `Mostrando ${filteredData.length} de ${originalData.length} registros.`;
         }
-
 
         /**
          * 10. Resetea todos los filtros
          */
         function resetAllFilters() {
             globalSearch.value = ''; 
-            activeColumnFilters = {}; // Simplemente vacía el objeto
-            renderActiveFilters();
+            activeColumnFilters = {}; renderActiveFilters();
             if (originalData.length > 0) {
                 console.time("Reconstruyendo datalists (reset)");
                 rebuildDatalists(originalData); updateColumnDatalist();
@@ -494,7 +453,7 @@
         }
 
         // --- INICIO: FUNCIONES CHECKBOX, VISTAS y MODAL ---
-        // (Sin cambios relevantes)
+        // (Sin cambios)
 
         function handleRowActions(event) {
             const target = event.target; if (target.classList.contains('cell-content') && !event.target.closest('button, a')) return; 
@@ -615,10 +574,17 @@
 
         // --- LÓGICA DE LOGIN ---
         document.getElementById('login-form').addEventListener('submit', function(event) {
-            event.preventDefault(); submitToGoogleForm(); 
-            document.getElementById('login-view').style.display = 'none';
-            document.getElementById('app-container').style.display = 'block';
-            loadCsvFromUrl();
+            event.preventDefault(); 
+            const authorizedEmail = "archfilm@ffyh.unc.edu.ar";
+            const inputEmail = document.getElementById('login-email').value.trim();
+            if (inputEmail.toLowerCase() === authorizedEmail.toLowerCase()) {
+                submitToGoogleForm(); 
+                document.getElementById('login-view').style.display = 'none';
+                document.getElementById('app-container').style.display = 'block';
+                loadCsvFromUrl();
+            } else {
+                alert("Acceso denegado. El email de contacto no está autorizado.");
+            }
         });
 
         async function submitToGoogleForm() {
@@ -627,7 +593,6 @@
                 "login-nombre": "entry.316389736", "login-apellido": "entry.1415082572", "login-institucion": "entry.1229867231", 
                 "login-proposito": "entry.341562279", "login-email": "entry.1362304377", "login-telefono": "entry.1084416613"     
             };
-            // No necesita la alerta si los códigos están insertados
             const formData = new FormData();
             for (const fieldId in fieldMappings) { formData.append(fieldMappings[fieldId], document.getElementById(fieldId).value); }
             try { await fetch(googleFormURL, { method: "POST", body: formData, mode: "no-cors" }); console.log("Datos registro enviados a Google Form.");
@@ -636,6 +601,6 @@
 
     </script>
 </body>
-
 </html>
+
 
